@@ -500,11 +500,33 @@ def vendor_cargo_dependencies(source_dir: Path, cargo_vendor_dir: Path, wheel_di
 
             extract_dir = temp_dir / artifact_path.name.removesuffix(".tar.gz").removesuffix(".zip")
             extracted_root = extract_sdist(artifact_path, extract_dir)
+            lockfiles_before = {
+                path: path.read_bytes() for path in extracted_root.rglob("Cargo.lock")
+            }
             for cargo_toml in sorted(extracted_root.rglob("Cargo.toml")):
                 cargo_lock = cargo_toml.with_name("Cargo.lock")
                 if not cargo_lock.exists():
                     continue
+                # Resolve stale sdist lockfiles during online preparation, before
+                # the combined, strictly locked vendor operation.
+                run(
+                    [str(CARGO_EXECUTABLE), "update", "--workspace",
+                     "--manifest-path", str(cargo_toml)],
+                    cwd=extracted_root,
+                )
                 command.extend(["--sync", str(cargo_toml)])
+
+            if any(path.read_bytes() != content for path, content in lockfiles_before.items()):
+                print(f"Persisting updated Cargo lockfiles in {artifact_path.name}")
+                replacement = extract_dir / artifact_path.name
+                if artifact_path.suffix == ".zip":
+                    with zipfile.ZipFile(replacement, "w", zipfile.ZIP_DEFLATED) as archive:
+                        for path in sorted(extracted_root.rglob("*")):
+                            archive.write(path, path.relative_to(extract_dir))
+                else:
+                    with tarfile.open(replacement, "w:gz") as archive:
+                        archive.add(extracted_root, arcname=extracted_root.relative_to(extract_dir))
+                replacement.replace(artifact_path)
 
         command.append(str(cargo_vendor_dir))
         run(command, cwd=source_dir)
