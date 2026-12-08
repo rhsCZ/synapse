@@ -488,7 +488,8 @@ def replace_platform_wheels_with_sdists(python: str, wheel_dir: Path, artifact_p
 
 
 def vendor_cargo_dependencies(source_dir: Path, cargo_vendor_dir: Path, wheel_dir: Path) -> None:
-    with tempfile.TemporaryDirectory() as temp_dir_name:
+    # Keep repacked archives on the destination filesystem for atomic replace.
+    with tempfile.TemporaryDirectory(dir=wheel_dir) as temp_dir_name:
         temp_dir = Path(temp_dir_name)
         command = [str(CARGO_EXECUTABLE), "vendor", "--locked", "--versioned-dirs"]
 
