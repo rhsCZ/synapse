@@ -488,8 +488,8 @@ def replace_platform_wheels_with_sdists(python: str, wheel_dir: Path, artifact_p
 
 
 def vendor_cargo_dependencies(source_dir: Path, cargo_vendor_dir: Path, wheel_dir: Path) -> None:
-    # Keep repacked archives on the destination filesystem for atomic replace.
-    with tempfile.TemporaryDirectory(dir=wheel_dir) as temp_dir_name:
+    # Extract outside the source tree to avoid inheriting its Cargo workspace.
+    with tempfile.TemporaryDirectory() as temp_dir_name:
         temp_dir = Path(temp_dir_name)
         command = [str(CARGO_EXECUTABLE), "vendor", "--locked", "--versioned-dirs"]
 
@@ -527,7 +527,14 @@ def vendor_cargo_dependencies(source_dir: Path, cargo_vendor_dir: Path, wheel_di
                 else:
                     with tarfile.open(replacement, "w:gz") as archive:
                         archive.add(extracted_root, arcname=extracted_root.relative_to(extract_dir))
-                replacement.replace(artifact_path)
+                # Stage on the destination filesystem before atomic replacement.
+                with tempfile.NamedTemporaryFile(dir=wheel_dir, delete=False) as staged:
+                    staged_path = Path(staged.name)
+                try:
+                    shutil.copyfile(replacement, staged_path)
+                    staged_path.replace(artifact_path)
+                finally:
+                    staged_path.unlink(missing_ok=True)
 
         command.append(str(cargo_vendor_dir))
         run(command, cwd=source_dir)
